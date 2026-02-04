@@ -1,0 +1,814 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Home, Save, FileText, Check, X, Plus, Trash2, 
+  Thermometer, Shield, Wifi, Bath, Bed, ChefHat, 
+  Trees, Car, Sun, Droplets, ChevronDown, ChevronUp,
+  Smartphone, Search, LayoutDashboard, Share2, Zap, Wind,
+  Users, BrickWall, Ruler, Wallet, LogOut, Lock, MapPin
+} from 'lucide-react';
+
+// Firebase Imports
+import { initializeApp } from "firebase/app";
+import { 
+  getAuth, 
+  signInAnonymously, 
+  onAuthStateChanged,
+  signOut
+} from "firebase/auth";
+import { 
+  getFirestore, 
+  collection, 
+  addDoc, 
+  updateDoc,
+  deleteDoc, 
+  doc, 
+  onSnapshot, 
+  query, 
+  orderBy, 
+  serverTimestamp 
+} from "firebase/firestore";
+
+// --- CONFIGURACIÓN USUARIOS ---
+const APP_USERS = {
+  'Agustin': { pass: 'Maresme123', role: 'admin', id: 'usr_agustin', name: 'Agustin' },
+  'Adri': { pass: '1234', role: 'user', id: 'usr_adri', name: 'Adri' },
+  'Euge': { pass: '1234', role: 'user', id: 'usr_euge', name: 'Euge' },
+  'Natalia': { pass: '1234', role: 'user', id: 'usr_natalia', name: 'Natalia' }
+};
+
+// --- FIREBASE CONFIGURATION (MODO PRODUCCIÓN) ---
+// 1. Ve a Firebase Console > Project Settings > General > Your Apps
+// 2. Copia el objeto firebaseConfig y reemplaza el de abajo:
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAsza9LfUceWnYy7Q4Am_OEMwL8YR8kcQY",
+  authDomain: "m-realtors-visitas.firebaseapp.com",
+  projectId: "m-realtors-visitas",
+  storageBucket: "m-realtors-visitas.firebasestorage.app",
+  messagingSenderId: "191000863122",
+  appId: "1:191000863122:web:0d80f3b917a5903a4c614b"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+// ID fijo para que todos compartan los datos en producción
+const appId = 'm-realtors-prod-v1'; 
+
+// --- INITIAL DATA STRUCTURE ---
+const initialFormState = {
+  // 1. Info General
+  propertyType: 'Piso', 
+  address: '',
+  catastroRef: '', 
+  yearBuilt: '',   
+  propertyTenure: 'Plena',
+
+  // 1.1 Propietarios
+  owner1: '',
+  nif1: '',
+  email1: '',
+  phone1: '',
+  owner2: '',
+  nif2: '',
+  email2: '',
+  phone2: '',
+  
+  // 2. Documentación
+  cedula: 'En trámite',
+  certificadoEnergetico: 'En trámite',
+  ite: 'No',
+  iteDate: '',
+  cargas: false,
+  cargasNote: '', 
+  
+  // 3. Estructura y Superficie
+  statusWalls: 'Bueno',
+  internalWalls: 'Ladrillo', 
+  facadeMaterial: '', 
+  statusFloors: 'Bueno',
+  humidity: false,
+  lastReform: '',
+  sqmBuilt: '',
+  sqmHabitable: '',
+  ceilingHeight: '',
+  moldings: false,
+  floorMaterial: 'Parquet', 
+  
+  // 4. Instalaciones
+  heating: false,
+  heatingSources: [], 
+  heatingSystems: [], 
+  ac: false,
+  acSystems: [], 
+  acUnits: 0,
+  plumbingStatus: 'Origen',
+  electricStatus: 'Origen',
+  
+  // 5. Distribución - Cocina
+  kitchenType: 'Independiente',
+  appliances: [], 
+  
+  // 6. Habitaciones
+  rooms: [], 
+  
+  // 7. Baños
+  bathrooms: [], 
+
+  // 8. Exterior y Lujo
+  exteriorFeatures: [], 
+  
+  // Jardín 
+  garden: false,
+  gardenSqm: '',
+  gardenTerrain: 'Una sola planta', 
+
+  pool: false,
+  poolType: 'Comunitaria',
+  poolWater: 'Cloro',
+  
+  parking: false,
+  parkingSpaces: 0,
+  parkingSqm: '', 
+
+  storage: false,
+  
+  // 9. Tecnología y Extras
+  techAndWellness: [], 
+  
+  // 10. Financiero & Comunidad
+  ibiCost: '',
+  communityCost: '',
+  derramas: false,       
+  derramasNote: '',      
+  communityFunds: false, 
+  communityFundsNote: '',
+  
+  observations: ''
+};
+
+// --- COMPONENTS ---
+
+const Section = ({ title, icon: Icon, children, isOpen, onToggle }) => (
+  <div className="mb-6 bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden transition-all duration-300">
+    <button 
+      onClick={onToggle}
+      className="w-full flex items-center justify-between p-4 bg-slate-50 hover:bg-slate-100 transition-colors"
+    >
+      <div className="flex items-center gap-3">
+        <div className={`p-2 rounded-lg transition-colors ${isOpen ? 'bg-blue-600 text-white' : 'bg-blue-100 text-blue-600'}`}>
+          <Icon size={20} />
+        </div>
+        <h3 className="font-bold text-gray-800 text-lg">{title}</h3>
+      </div>
+      {isOpen ? <ChevronUp className="text-gray-400" /> : <ChevronDown className="text-gray-400" />}
+    </button>
+    {isOpen && <div className="p-5 space-y-6">{children}</div>}
+  </div>
+);
+
+const Input = ({ label, value, onChange, type = "text", placeholder, className = "" }) => (
+  <div className={`flex flex-col ${className}`}>
+    <label className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1.5 ml-1">{label}</label>
+    <input 
+      type={type} 
+      value={value} 
+      onChange={e => onChange(e.target.value)}
+      placeholder={placeholder}
+      className="p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all text-gray-800 font-medium placeholder-gray-400"
+    />
+  </div>
+);
+
+const ButtonGrid = ({ label, options, value, onChange, multi = false }) => {
+  const handleToggle = (option) => {
+    if (multi) {
+      if (Array.isArray(value) && value.includes(option)) {
+        onChange(value.filter(item => item !== option));
+      } else {
+        onChange([...(value || []), option]);
+      }
+    } else {
+      onChange(option);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      {label && <label className="text-xs font-bold text-gray-400 uppercase tracking-wider ml-1">{label} {multi && <span className="text-blue-500 text-[10px] normal-case">(Selección múltiple)</span>}</label>}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        {options.map(opt => {
+          const isSelected = multi 
+            ? Array.isArray(value) && value.includes(opt)
+            : value === opt;
+
+          return (
+            <button
+              key={opt}
+              onClick={() => handleToggle(opt)}
+              className={`
+                relative px-3 py-3 rounded-xl text-sm font-semibold transition-all duration-200 flex items-center justify-center text-center
+                ${isSelected 
+                  ? 'bg-blue-600 text-white shadow-md transform scale-[1.02] border-blue-600' 
+                  : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50 hover:border-gray-300'}
+              `}
+            >
+              {isSelected && <Check size={14} className="absolute left-2 top-1/2 transform -translate-y-1/2 opacity-50" />}
+              <span className={isSelected ? 'ml-3' : ''}>{opt}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+const Toggle = ({ label, checked, onChange, color = "blue" }) => (
+  <div className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-colors ${checked ? `bg-${color}-50 border-${color}-200` : 'bg-gray-50 border-gray-200'}`} onClick={() => onChange(!checked)}>
+    <span className={`font-medium ${checked ? `text-${color}-800` : 'text-gray-600'}`}>{label}</span>
+    <div className={`w-11 h-6 rounded-full p-1 transition-colors duration-300 ${checked ? `bg-${color}-500` : 'bg-gray-300'}`}>
+      <div className={`bg-white w-4 h-4 rounded-full shadow-sm transform transition-transform duration-300 ${checked ? 'translate-x-5' : 'translate-x-0'}`} />
+    </div>
+  </div>
+);
+
+// --- COMPONENTE LOGIN ---
+const LoginScreen = ({ onLogin }) => {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const user = APP_USERS[username];
+    if (user && user.pass === password) {
+      onLogin(user);
+    } else {
+      setError('Usuario o contraseña incorrectos');
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4">
+      <div className="bg-white p-8 rounded-2xl shadow-xl w-full max-w-sm border border-gray-100">
+        <div className="flex justify-center mb-6">
+          <div className="bg-blue-600 p-3 rounded-xl shadow-lg shadow-blue-200">
+            <Home className="text-white" size={32} />
+          </div>
+        </div>
+        <h2 className="text-2xl font-bold text-center text-gray-800 mb-1">M Realtors</h2>
+        <p className="text-center text-gray-500 text-sm mb-6">Acceso a Primera Visita</p>
+        
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="text-xs font-bold text-gray-500 uppercase ml-1">Usuario</label>
+            <input 
+              type="text" 
+              value={username}
+              onChange={e => setUsername(e.target.value)}
+              className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+              placeholder="Ej: Agustin"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-bold text-gray-500 uppercase ml-1">Contraseña</label>
+            <input 
+              type="password" 
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+              placeholder="••••••"
+            />
+          </div>
+          
+          {error && <p className="text-red-500 text-sm text-center font-medium bg-red-50 p-2 rounded-lg border border-red-100">{error}</p>}
+          
+          <button type="submit" className="w-full bg-gray-900 text-white font-bold py-3 rounded-xl hover:bg-black transition-colors shadow-lg flex items-center justify-center gap-2">
+            <Lock size={18}/> Entrar
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+// --- MAIN APP ---
+
+export default function App() {
+  const [firebaseUser, setFirebaseUser] = useState(null); 
+  const [currentUser, setCurrentUser] = useState(null);   
+  const [form, setForm] = useState(initialFormState);
+  const [savedValuations, setSavedValuations] = useState([]);
+  const [activeTab, setActiveTab] = useState('list');
+  const [openSections, setOpenSections] = useState({ 0: true });
+  const [loading, setLoading] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+
+  // Auth de Firebase
+  useEffect(() => {
+    // En producción local, usamos la config real y signInAnonymously directamente
+    const initAuth = async () => {
+       await signInAnonymously(auth);
+    };
+    initAuth();
+    onAuthStateChanged(auth, setFirebaseUser);
+  }, []);
+
+  // Cargar datos
+  useEffect(() => {
+    if (firebaseUser && currentUser) {
+      const q = query(collection(db, 'artifacts', appId, 'public', 'data', 'valuations'), orderBy('createdAt', 'desc'));
+      
+      const unsubscribe = onSnapshot(q, (snap) => {
+        const allDocs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        
+        // LOGICA DE PERMISOS
+        let visibleDocs;
+        if (currentUser.role === 'admin') {
+          visibleDocs = allDocs;
+        } else {
+          visibleDocs = allDocs.filter(doc => doc.authorId === currentUser.id);
+        }
+        
+        setSavedValuations(visibleDocs);
+      });
+      
+      return () => unsubscribe();
+    }
+  }, [firebaseUser, currentUser]);
+
+  const handleLogin = (userProfile) => {
+    setCurrentUser(userProfile);
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    setForm(initialFormState);
+  };
+
+  const updateField = (field, value) => setForm(prev => ({ ...prev, [field]: value }));
+  const toggleSection = (idx) => setOpenSections(prev => ({ ...prev, [idx]: !prev[idx] }));
+  
+  const addRoom = () => setForm(prev => ({ ...prev, rooms: [...prev.rooms, { id: Date.now(), type: 'Doble', suite: false, wardrobes: false, m2: '' }] }));
+  const removeRoom = (id) => setForm(prev => ({ ...prev, rooms: prev.rooms.filter(r => r.id !== id) }));
+  const addBath = () => setForm(prev => ({ ...prev, bathrooms: [...prev.bathrooms, { id: Date.now(), type: 'Completo', element: 'Ducha' }] }));
+  const removeBath = (id) => setForm(prev => ({ ...prev, bathrooms: prev.bathrooms.filter(b => b.id !== id) }));
+
+  const handleSave = async () => {
+    if (!currentUser) return;
+    setLoading(true);
+    try {
+      const docData = { 
+        ...form, 
+        updatedAt: serverTimestamp(), 
+        createdAt: form.createdAt || serverTimestamp(), 
+        authorId: currentUser.id,
+        authorName: currentUser.name 
+      };
+      
+      if (form.id) {
+        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'valuations', form.id), docData);
+      } else {
+        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'valuations'), docData);
+      }
+      setForm(initialFormState);
+      setActiveTab('list');
+    } catch (err) { console.error(err); } 
+    finally { setLoading(false); }
+  };
+
+  const handleDeleteRequest = (e, id) => {
+    e.stopPropagation();
+    if (deleteConfirm === id) {
+        handleDelete(id);
+    } else {
+        setDeleteConfirm(id);
+        setTimeout(() => setDeleteConfirm(null), 3000);
+    }
+  };
+
+  const handleDelete = async (id) => {
+      try {
+          await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'valuations', id));
+          setDeleteConfirm(null);
+      } catch (err) {
+          console.error("Error eliminando:", err);
+      }
+  };
+
+  const loadValuation = (val) => {
+    setForm(val);
+    setActiveTab('form');
+    setOpenSections({0:true, 1:true, 2:true, 3:true, 4:true, 5:true, 6:true});
+  };
+
+  const filteredValuations = savedValuations.filter(v => 
+    v.address.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    v.owner1.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  if (!firebaseUser) return <div className="flex h-screen items-center justify-center text-gray-400">Conectando a base de datos...</div>;
+
+  if (!currentUser) return <LoginScreen onLogin={handleLogin} />;
+
+  return (
+    <div className="min-h-screen bg-slate-100 text-gray-800 pb-24 font-sans selection:bg-blue-100">
+      <header className="bg-white/90 backdrop-blur-md shadow-sm sticky top-0 z-20 border-b border-gray-200">
+        <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="bg-gradient-to-tr from-blue-600 to-indigo-600 p-2.5 rounded-xl shadow-lg shadow-blue-200">
+              <MapPin className="text-white" size={20} />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold text-gray-900 leading-tight">Primera Visita</h1>
+              <p className="text-[10px] font-bold text-blue-600 tracking-widest uppercase flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-green-500 block"></span>
+                Hola, {currentUser.name}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+             <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
+               <button onClick={() => setActiveTab('list')} className={`p-2 rounded-lg transition-all ${activeTab === 'list' ? 'bg-white shadow text-blue-600' : 'text-gray-400 hover:text-gray-600'}`}><LayoutDashboard size={20} /></button>
+               <button onClick={() => { setForm(initialFormState); setActiveTab('form'); }} className={`p-2 rounded-lg transition-all ${activeTab === 'form' ? 'bg-white shadow text-blue-600' : 'text-gray-400 hover:text-gray-600'}`}><Plus size={20} /></button>
+             </div>
+             <button onClick={handleLogout} className="p-2 text-red-400 hover:bg-red-50 hover:text-red-500 rounded-xl transition-colors" title="Cerrar Sesión">
+               <LogOut size={20} />
+             </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-3xl mx-auto p-4 md:p-6">
+        {activeTab === 'list' && (
+          <div className="space-y-4 animate-in fade-in duration-300">
+             <div className="relative group">
+              <Search className="absolute left-4 top-3.5 text-gray-400 group-focus-within:text-blue-500 transition-colors" size={20} />
+              <input 
+                type="text" 
+                placeholder="Buscar visita..." 
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                className="w-full pl-11 pr-4 py-3 bg-white border-none rounded-2xl shadow-sm focus:ring-2 focus:ring-blue-500 outline-none text-gray-700 font-medium"
+              />
+            </div>
+            
+            <div className="grid gap-3">
+              {filteredValuations.map(val => (
+                <div key={val.id} onClick={() => loadValuation(val)} className="bg-white p-4 rounded-2xl shadow-sm hover:shadow-md transition-all cursor-pointer border border-transparent hover:border-blue-100 group relative overflow-hidden">
+                  <div className="flex justify-between items-start">
+                    <div className="pr-10">
+                      <h3 className="font-bold text-gray-800">{val.address || "Sin dirección"}</h3>
+                      <div className="flex items-center gap-2 mt-1 text-sm text-gray-500">
+                        <span className="font-semibold text-blue-600">{val.propertyType}</span>
+                        <span>•</span>
+                        <span className="flex items-center gap-1"><Users size={12}/> {val.authorName || 'Desconocido'}</span>
+                      </div>
+                    </div>
+                    <button 
+                        onClick={(e) => handleDeleteRequest(e, val.id)}
+                        className={`p-2 rounded-xl transition-all duration-300 flex items-center gap-2 ${
+                            deleteConfirm === val.id 
+                            ? 'bg-red-600 text-white w-24 justify-center shadow-lg absolute right-4 top-4 z-10' 
+                            : 'text-gray-300 hover:bg-red-50 hover:text-red-500'
+                        }`}
+                    >
+                        <Trash2 size={18} />
+                        {deleteConfirm === val.id && <span className="text-xs font-bold animate-in fade-in">¿Borrar?</span>}
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {filteredValuations.length === 0 && (
+                <div className="text-center py-12 text-gray-400">
+                   <Users size={48} className="mx-auto mb-2 opacity-20"/>
+                   <p>No tienes visitas registradas</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {activeTab === 'form' && (
+          <div className="animate-in slide-in-from-bottom-2 duration-300 space-y-4">
+            <Section title="Información Básica" icon={Home} isOpen={openSections[0]} onToggle={() => toggleSection(0)}>
+              <ButtonGrid 
+                label="Tipo de Inmueble" 
+                options={['Casa', 'Piso', 'Loft', 'Ático', 'Chalet', 'Local', 'Otro']}
+                value={form.propertyType}
+                onChange={v => updateField('propertyType', v)}
+                multi={false}
+              />
+              <Input label="Dirección" value={form.address} onChange={v => updateField('address', v)} placeholder="Ej: Calle Gran Via 22, 4º 1ª" />
+              <div className="grid grid-cols-2 gap-4">
+                 <Input label="Ref. Catastral" value={form.catastroRef} onChange={v => updateField('catastroRef', v)} />
+                 <Input label="Año Construcción" type="number" value={form.yearBuilt} onChange={v => updateField('yearBuilt', v)} />
+              </div>
+              <ButtonGrid 
+                label="Tipo de Propiedad (Tenencia)" 
+                options={['Plena Propiedad', 'Pro Indiviso', 'Nuda Propiedad', 'Usufructo']}
+                value={form.propertyTenure}
+                onChange={v => updateField('propertyTenure', v)}
+                multi={false}
+              />
+            </Section>
+            <Section title="Propietarios" icon={Users} isOpen={openSections[99]} onToggle={() => toggleSection(99)}>
+               <div className="bg-blue-50/50 p-4 rounded-xl border border-blue-100">
+                 <h4 className="font-bold text-blue-800 mb-3 flex items-center gap-2"><Users size={16}/> Propietario 1</h4>
+                 <div className="space-y-3">
+                   <Input label="Nombre Completo" value={form.owner1} onChange={v => updateField('owner1', v)} />
+                   <div className="grid grid-cols-2 gap-3">
+                     <Input label="NIF/NIE" value={form.nif1} onChange={v => updateField('nif1', v)} />
+                     <Input label="Teléfono Móvil" type="tel" value={form.phone1} onChange={v => updateField('phone1', v)} />
+                   </div>
+                   <Input label="Email" type="email" value={form.email1} onChange={v => updateField('email1', v)} />
+                 </div>
+               </div>
+               <div className="bg-gray-50 p-4 rounded-xl border border-gray-100 mt-4">
+                 <h4 className="font-bold text-gray-700 mb-3 flex items-center gap-2"><Users size={16}/> Propietario 2 (Opcional)</h4>
+                 <div className="space-y-3">
+                   <Input label="Nombre Completo" value={form.owner2} onChange={v => updateField('owner2', v)} />
+                   <div className="grid grid-cols-2 gap-3">
+                     <Input label="NIF/NIE" value={form.nif2} onChange={v => updateField('nif2', v)} />
+                     <Input label="Teléfono Móvil" type="tel" value={form.phone2} onChange={v => updateField('phone2', v)} />
+                   </div>
+                   <Input label="Email" type="email" value={form.email2} onChange={v => updateField('email2', v)} />
+                 </div>
+               </div>
+            </Section>
+            <Section title="Documentación y Legal" icon={FileText} isOpen={openSections[1]} onToggle={() => toggleSection(1)}>
+               <ButtonGrid 
+                 label="Cédula de Habitabilidad" 
+                 options={['SÍ', 'NO', 'En trámite', 'Caducada']}
+                 value={form.cedula}
+                 onChange={v => updateField('cedula', v)}
+               />
+               <ButtonGrid 
+                 label="Certificado Energético" 
+                 options={['SÍ', 'NO', 'En trámite', 'Caducado']}
+                 value={form.certificadoEnergetico}
+                 onChange={v => updateField('certificadoEnergetico', v)}
+               />
+               <div className="p-4 bg-orange-50 rounded-xl border border-orange-100 mt-2">
+                  <ButtonGrid 
+                    label="Inspección Técnica (ITE)" 
+                    options={['Aprobada', 'Pendiente', 'No necesaria']}
+                    value={form.ite}
+                    onChange={v => updateField('ite', v)}
+                  />
+                  {form.ite === 'Aprobada' && (
+                    <div className="mt-3">
+                       <Input type="date" label="Fecha ITE" value={form.iteDate} onChange={v => updateField('iteDate', v)} />
+                    </div>
+                  )}
+               </div>
+               <div className="mt-4 p-4 border border-red-100 rounded-xl bg-red-50/30">
+                 <Toggle label="¿Tiene Cargas o Hipotecas?" checked={form.cargas} onChange={v => updateField('cargas', v)} color="red" />
+                 {form.cargas && (
+                   <div className="mt-3 animate-in fade-in">
+                     <label className="text-xs font-bold text-red-400 uppercase tracking-wider mb-1 block">Nota sobre cargas</label>
+                     <textarea 
+                       rows="2"
+                       value={form.cargasNote}
+                       onChange={e => updateField('cargasNote', e.target.value)}
+                       placeholder="Describir tipo de carga, importe pendiente..."
+                       className="w-full p-3 bg-white border border-red-200 rounded-lg focus:ring-2 focus:ring-red-500 outline-none text-sm"
+                     />
+                   </div>
+                 )}
+               </div>
+            </Section>
+            <Section title="Estructura y Superficie" icon={BrickWall} isOpen={openSections[2]} onToggle={() => toggleSection(2)}>
+               <div className="grid grid-cols-2 gap-4">
+                 <Input label="M² Construidos" type="number" value={form.sqmBuilt} onChange={v => updateField('sqmBuilt', v)} placeholder="0" />
+                 <Input label="M² Habitables" type="number" value={form.sqmHabitable} onChange={v => updateField('sqmHabitable', v)} placeholder="0" />
+               </div>
+               <ButtonGrid 
+                 label="Paredes Internas" 
+                 options={['Ladrillo', 'Pladur', 'Mixto']}
+                 value={form.internalWalls}
+                 onChange={v => updateField('internalWalls', v)}
+               />
+               <Input label="Material de Fachada (Nota)" value={form.facadeMaterial} onChange={v => updateField('facadeMaterial', v)} placeholder="Ej: Obra vista, Monocapa..." />
+               <div className="border-t border-gray-100 pt-4 mt-4">
+                 <ButtonGrid 
+                   label="Estado de conservación" 
+                   options={['Excelente', 'Muy Bueno', 'Bueno', 'A Reformar', 'Ruina']}
+                   value={form.statusWalls}
+                   onChange={v => updateField('statusWalls', v)}
+                 />
+                 <ButtonGrid 
+                   label="Tipo de Suelo Principal" 
+                   options={['Parquet', 'Cerámico', 'Mármol', 'Hidráulico', 'Moqueta', 'Microcemento']}
+                   value={form.floorMaterial}
+                   onChange={v => updateField('floorMaterial', v)}
+                 />
+               </div>
+               <div className="flex flex-wrap gap-2 mt-2">
+                 <button onClick={() => updateField('moldings', !form.moldings)} className={`px-4 py-2 rounded-full text-sm font-medium border ${form.moldings ? 'bg-blue-100 border-blue-300 text-blue-700' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>Molduras</button>
+                 <button onClick={() => updateField('humidity', !form.humidity)} className={`px-4 py-2 rounded-full text-sm font-medium border ${form.humidity ? 'bg-red-100 border-red-300 text-red-700' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>Humedades</button>
+               </div>
+            </Section>
+            <Section title="Climatización" icon={Thermometer} isOpen={openSections[3]} onToggle={() => toggleSection(3)}>
+               <div className="space-y-3 mb-6">
+                 <div className="flex items-center gap-2 mb-2">
+                    <div className="p-1.5 bg-orange-100 rounded text-orange-600"><Zap size={16}/></div>
+                    <h4 className="font-bold text-gray-700">Calefacción</h4>
+                 </div>
+                 <Toggle label="Tiene Calefacción" checked={form.heating} onChange={v => updateField('heating', v)} />
+                 {form.heating && (
+                   <div className="animate-in fade-in ml-2 pl-4 border-l-2 border-orange-100 space-y-4">
+                     <ButtonGrid label="Fuente de Energía" options={['Gas Natural', 'Eléctrica', 'Butano', 'Solar', 'Aerotermia', 'Gasoil']} value={form.heatingSources} onChange={v => updateField('heatingSources', v)} multi={true} />
+                     <ButtonGrid label="Sistema Emisor" options={['Radiadores', 'Suelo Radiante', 'Bomba Calor', 'Chimenea']} value={form.heatingSystems} onChange={v => updateField('heatingSystems', v)} multi={true} />
+                   </div>
+                 )}
+               </div>
+               <div className="space-y-3">
+                 <div className="flex items-center gap-2 mb-2">
+                    <div className="p-1.5 bg-cyan-100 rounded text-cyan-600"><Wind size={16}/></div>
+                    <h4 className="font-bold text-gray-700">Aire Acondicionado</h4>
+                 </div>
+                 <Toggle label="Tiene A.A." checked={form.ac} onChange={v => updateField('ac', v)} />
+                 {form.ac && (
+                    <div className="animate-in fade-in ml-2 pl-4 border-l-2 border-cyan-100 space-y-4">
+                      <ButtonGrid label="Sistema A.A." options={['Splits', 'Conductos', 'Centralizado']} value={form.acSystems} onChange={v => updateField('acSystems', v)} multi={true} />
+                      <Input label="Nº de Unidades (Splits)" type="number" value={form.acUnits} onChange={v => updateField('acUnits', v)} placeholder="0" className="max-w-[150px]" />
+                    </div>
+                 )}
+               </div>
+            </Section>
+            <Section title="Cocina y Estancias" icon={ChefHat} isOpen={openSections[4]} onToggle={() => toggleSection(4)}>
+               <ButtonGrid label="Tipo de Cocina" options={['Independiente', 'Americana', 'Office', 'Kitchenette']} value={form.kitchenType} onChange={v => updateField('kitchenType', v)} />
+               <div className="mt-4">
+                 <ButtonGrid label="Electrodomésticos Incluidos" options={['Nevera', 'Horno', 'Lavavajillas', 'Microondas', 'Placa Inducción', 'Fuego a Gas', 'Lavadora', 'Secadora']} value={form.appliances} onChange={v => updateField('appliances', v)} multi={true} />
+               </div>
+               <div className="border-t border-gray-100 my-6 pt-4">
+                 <div className="flex justify-between items-center mb-4">
+                    <h4 className="font-bold text-gray-800 text-lg">Habitaciones ({form.rooms.length})</h4>
+                    <button onClick={addRoom} className="bg-blue-600 text-white p-2 rounded-full shadow-lg shadow-blue-200 hover:bg-blue-700 transition-colors"><Plus size={20}/></button>
+                 </div>
+                 <div className="grid gap-3">
+                   {form.rooms.map((room, idx) => (
+                     <div key={room.id} className="p-4 bg-gray-50 border border-gray-200 rounded-xl flex flex-col gap-3 relative">
+                       <button onClick={() => removeRoom(room.id)} className="absolute top-2 right-2 text-gray-300 hover:text-red-500 p-2"><Trash2 size={16}/></button>
+                       <span className="text-xs font-bold text-gray-400 uppercase">Habitación {idx + 1}</span>
+                       <div className="flex gap-2"><div className="flex-1"><ButtonGrid options={['Doble', 'Individual', 'Suite']} value={room.type} onChange={v => {const newRooms = [...form.rooms]; newRooms[idx].type = v; setForm({...form, rooms: newRooms});}}/></div></div>
+                       <div className="flex gap-2 items-center">
+                          <Input type="number" placeholder="m²" value={room.m2} onChange={v => {const newRooms = [...form.rooms]; newRooms[idx].m2 = v; setForm({...form, rooms: newRooms});}} className="w-24" />
+                          <div className="flex gap-2 flex-wrap">
+                             <button onClick={() => {const newRooms = [...form.rooms]; newRooms[idx].wardrobes = !newRooms[idx].wardrobes; setForm({...form, rooms: newRooms});}} className={`px-3 py-2 text-xs font-bold rounded-lg border ${room.wardrobes ? 'bg-indigo-100 border-indigo-300 text-indigo-700' : 'bg-white border-gray-200 text-gray-500'}`}>Armarios</button>
+                             <button onClick={() => {const newRooms = [...form.rooms]; newRooms[idx].exterior = !newRooms[idx].exterior; setForm({...form, rooms: newRooms});}} className={`px-3 py-2 text-xs font-bold rounded-lg border ${room.exterior ? 'bg-green-100 border-green-300 text-green-700' : 'bg-white border-gray-200 text-gray-500'}`}>Exterior</button>
+                          </div>
+                       </div>
+                     </div>
+                   ))}
+                 </div>
+               </div>
+               <div className="border-t border-gray-100 my-6 pt-4">
+                  <div className="flex justify-between items-center mb-4">
+                    <h4 className="font-bold text-gray-800 text-lg">Baños ({form.bathrooms.length})</h4>
+                    <button onClick={addBath} className="bg-blue-600 text-white p-2 rounded-full shadow-lg shadow-blue-200 hover:bg-blue-700 transition-colors"><Plus size={20}/></button>
+                 </div>
+                 <div className="grid gap-3">
+                   {form.bathrooms.map((bath, idx) => (
+                     <div key={bath.id} className="p-4 bg-gray-50 border border-gray-200 rounded-xl relative">
+                        <button onClick={() => removeBath(bath.id)} className="absolute top-2 right-2 text-gray-300 hover:text-red-500 p-2"><Trash2 size={16}/></button>
+                        <span className="text-xs font-bold text-gray-400 uppercase mb-2 block">Baño {idx + 1}</span>
+                        <ButtonGrid options={['Completo', 'Aseo', 'En Suite']} value={bath.type} onChange={v => {const newBaths = [...form.bathrooms]; newBaths[idx].type = v; setForm({...form, bathrooms: newBaths});}}/>
+                        <div className="mt-2"><ButtonGrid options={['Ducha', 'Bañera', 'Ambos']} value={bath.element} onChange={v => {const newBaths = [...form.bathrooms]; newBaths[idx].element = v; setForm({...form, bathrooms: newBaths});}}/></div>
+                     </div>
+                   ))}
+                 </div>
+               </div>
+            </Section>
+            <Section title="Exteriores, Lujo y Extras" icon={Trees} isOpen={openSections[5]} onToggle={() => toggleSection(5)}>
+              <ButtonGrid label="Espacios Exteriores (General)" options={['Balcón', 'Terraza', 'Patio', 'Terrado']} value={form.exteriorFeatures} onChange={v => updateField('exteriorFeatures', v)} multi={true} />
+              <div className="my-6 p-4 bg-green-50/50 rounded-xl border border-green-100">
+                <div className="flex items-center gap-2 mb-3">
+                   <Trees className="text-green-600" size={18} />
+                   <h4 className="font-bold text-gray-700">Zona Jardín</h4>
+                </div>
+                <Toggle label="Tiene Jardín" checked={form.garden} onChange={v => updateField('garden', v)} color="green" />
+                {form.garden && (
+                  <div className="mt-4 space-y-4 animate-in fade-in">
+                     <Input label="Metros Cuadrados (m²)" type="number" value={form.gardenSqm} onChange={v => updateField('gardenSqm', v)} placeholder="0" />
+                     <ButtonGrid 
+                       label="Tipo de Terreno" 
+                       options={['Una sola planta', 'Desnivel', 'Escalonado']} 
+                       value={form.gardenTerrain} 
+                       onChange={v => updateField('gardenTerrain', v)} 
+                     />
+                  </div>
+                )}
+              </div>
+              <div className="my-6 p-4 bg-blue-50/50 rounded-xl border border-blue-100">
+                <div className="flex items-center gap-2 mb-3">
+                   <Droplets className="text-blue-500" size={18} />
+                   <h4 className="font-bold text-gray-700">Zona de Agua</h4>
+                </div>
+                <Toggle label="Tiene Piscina" checked={form.pool} onChange={v => updateField('pool', v)} color="cyan" />
+                {form.pool && (
+                  <div className="mt-4 space-y-4 animate-in fade-in">
+                     <ButtonGrid label="Tipo" options={['Privada', 'Comunitaria', 'Climatizada']} value={form.poolType} onChange={v => updateField('poolType', v)} />
+                     <ButtonGrid label="Agua" options={['Cloro', 'Salina', 'Natural']} value={form.poolWater} onChange={v => updateField('poolWater', v)} />
+                  </div>
+                )}
+              </div>
+              <div className="grid grid-cols-1 gap-4 mb-6">
+                 <div className="bg-gray-50 p-4 rounded-xl border border-gray-200">
+                    <div className="flex items-center gap-2 mb-3">
+                       <Car className="text-gray-500" size={18} />
+                       <h4 className="font-bold text-gray-700">Aparcamiento</h4>
+                    </div>
+                    <Toggle label="Tiene Parking" checked={form.parking} onChange={v => updateField('parking', v)} />
+                    {form.parking && (
+                      <div className="mt-4 grid grid-cols-2 gap-3 animate-in fade-in">
+                        <Input label="Plazas" type="number" value={form.parkingSpaces} onChange={v => updateField('parkingSpaces', v)} />
+                        <Input label="Medidas (m²)" type="number" value={form.parkingSqm} onChange={v => updateField('parkingSqm', v)} placeholder="0" />
+                      </div>
+                    )}
+                 </div>
+                 <div className="bg-gray-50 p-4 rounded-xl border border-gray-200">
+                    <Toggle label="Trastero" checked={form.storage} onChange={v => updateField('storage', v)} />
+                 </div>
+              </div>
+              <div className="border-t border-gray-100 pt-4">
+                 <ButtonGrid 
+                   label="Tecnología, Seguridad y Wellness" 
+                   options={['Domótica', 'Alarma', 'Cámaras', 'Caja Fuerte', 'Puerta Blindada', 'Gimnasio', 'Sauna', 'Pista Pádel', 'Cine', 'Bodega', 'Ascensor', 'Montacargas', 'Conserje', 'Placas Solares', 'Cargador Coche Eléc.']}
+                   value={form.techAndWellness}
+                   onChange={v => updateField('techAndWellness', v)}
+                   multi={true} 
+                 />
+              </div>
+            </Section>
+            <Section title="Notas Finales" icon={FileText} isOpen={openSections[6]} onToggle={() => toggleSection(6)}>
+               <div className="grid grid-cols-2 gap-4 mb-4">
+                 <Input label="IBI Anual (€)" type="number" value={form.ibiCost} onChange={v => updateField('ibiCost', v)} placeholder="0" />
+                 <Input label="Comunidad (€/mes)" type="number" value={form.communityCost} onChange={v => updateField('communityCost', v)} placeholder="0" />
+               </div>
+               <div className="bg-yellow-50 border border-yellow-100 rounded-xl p-5 mb-6 shadow-sm">
+                  <h4 className="font-bold text-yellow-800 mb-4 flex items-center gap-2 text-lg">
+                    <Wallet size={20}/> Estado Comunidad
+                  </h4>
+                  <div className="mb-5 pb-5 border-b border-yellow-200/50">
+                    <div className="flex justify-between items-center mb-3">
+                        <span className="font-bold text-gray-700">¿Derramas Pendientes (ITE)?</span>
+                        <div className="flex items-center">
+                            <Toggle label="SÍ" checked={form.derramas} onChange={v => updateField('derramas', v)} color="yellow" />
+                        </div>
+                    </div>
+                    {form.derramas && (
+                        <div className="animate-in fade-in">
+                            <textarea
+                                value={form.derramasNote}
+                                onChange={e => updateField('derramasNote', e.target.value)}
+                                placeholder="Detalle derramas (importe, motivo, plazos)..."
+                                className="w-full p-3 bg-white border border-yellow-200 rounded-xl text-sm focus:ring-2 focus:ring-yellow-400 outline-none resize-none shadow-inner"
+                                rows="2"
+                            />
+                        </div>
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex justify-between items-center mb-3">
+                        <span className="font-bold text-gray-700">¿Fondos Disponibles?</span>
+                        <div className="flex items-center">
+                            <Toggle label="SÍ" checked={form.communityFunds} onChange={v => updateField('communityFunds', v)} color="yellow" />
+                        </div>
+                    </div>
+                    {form.communityFunds && (
+                        <div className="animate-in fade-in">
+                            <textarea
+                                value={form.communityFundsNote}
+                                onChange={e => updateField('communityFundsNote', e.target.value)}
+                                placeholder="Nota sobre fondos (cantidad aprox, estado de cuentas)..."
+                                className="w-full p-3 bg-white border border-yellow-200 rounded-xl text-sm focus:ring-2 focus:ring-yellow-400 outline-none resize-none shadow-inner"
+                                rows="2"
+                            />
+                        </div>
+                    )}
+                  </div>
+               </div>
+               <label className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2 ml-1 block">OBSERVACIONES GENERALES</label>
+               <textarea 
+                 rows="5" 
+                 value={form.observations}
+                 onChange={e => updateField('observations', e.target.value)}
+                 className="w-full p-4 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none resize-none"
+                 placeholder="Resumen valoración, puntos fuertes y débiles..."
+               />
+            </Section>
+            <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 w-[90%] max-w-md z-30">
+               <button onClick={handleSave} disabled={loading} className="w-full bg-gray-900 hover:bg-black text-white font-bold py-4 px-6 rounded-2xl shadow-2xl shadow-gray-400/50 flex items-center justify-center gap-3 transition-all transform active:scale-95">
+                 {loading ? <span className="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"/> : <><Save size={20} /> GUARDAR DATOS</>}
+               </button>
+            </div>
+            <div className="h-20"></div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
